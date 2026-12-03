@@ -2,25 +2,26 @@
 
 ## Descripción del proyecto
 
-Sistema web para administrar el inventario de un kiosco. Permite gestionar productos, categorías, usuarios y controlar el stock disponible.
+**TuKiosco** es un sistema web para administrar el inventario de un kiosco. Permite gestionar productos, categorías, usuarios y controlar el stock disponible.
 
 El sistema cuenta con autenticación de usuarios y permite que cada usuario administre sus propios productos y categorías.
 
 ## Tecnologías utilizadas
 
 ### Frontend
-- React
+- React 19
 - JavaScript
-- React Router DOM
+- React Router DOM 7
 - Vite
 - CSS
 
 ### Backend
 - Node.js
-- Express
-- MySQL
+- Express 5
+- MySQL 8 (librería `mysql2`, con pool de conexiones)
 - JWT (JSON Web Token)
 - bcryptjs
+- CORS y dotenv
 
 ## Funcionalidades principales
 
@@ -52,6 +53,7 @@ kioscoAPI/
 │   │   └── productoController.js
 │   ├── database/
 │   │   ├── schema.sql             # Crea la base y las tablas
+│   │   ├── datos_ejemplo.sql      # Categorías y productos de prueba (opcional)
 │   │   ├── consultas.sql          # Consultas de prueba (opcional)
 │   │   └── migracion_restrict.sql # Solo para bases creadas con la versión vieja
 │   ├── middleware/
@@ -70,10 +72,12 @@ kioscoAPI/
 │
 ├── frontend/
 │   ├── src/
+│   │   ├── components/            # VentanaConfirmacion (confirmar antes de eliminar)
 │   │   ├── context/               # AuthContext (sesión)
 │   │   ├── hooks/                 # useFetch y useProductos (hooks propios)
 │   │   ├── pages/                 # Una página por ruta
 │   │   ├── services/              # api.js (comunicación con el backend)
+│   │   ├── utils/                 # buscar.js (función del buscador)
 │   │   ├── App.jsx                # Rutas y protección de rutas
 │   │   ├── LayoutPrivado.jsx      # Menú lateral de las páginas privadas
 │   │   └── main.jsx
@@ -170,6 +174,10 @@ npm run dev
 
 Abrir la dirección que muestra Vite (normalmente `http://localhost:5173`).
 
+### 5. Cargar datos de ejemplo (opcional)
+
+Después de registrar un usuario desde la página, ejecutar `backend/database/datos_ejemplo.sql` de la misma forma que `schema.sql`. Los datos se cargan al primer usuario registrado.
+
 ## Endpoints de la API
 
 Todas las rutas de categorías y productos requieren el encabezado `Authorization: Bearer <token>`.
@@ -202,6 +210,34 @@ El backend utiliza una arquitectura por capas:
 - **Middleware:** verifica la autenticación mediante JWT.
 - **Config:** contiene la configuración de conexión a MySQL.
 
+`server.js` además responde 404 en JSON a las rutas que no existen y maneja los errores inesperados (por ejemplo, un JSON mal escrito) sin devolver páginas HTML.
+
+## Cómo funciona la autenticación
+
+```text
+Navegador (React)  ──fetch + Bearer token──►  API Express (/api)  ──SQL──►  MySQL
+   localStorage: token                        routes → controllers → models
+```
+
+1. El usuario se registra o inicia sesión en `/api/auth`. El backend valida los datos, compara la contraseña con bcrypt y devuelve un **token JWT válido por 8 horas**.
+2. El frontend guarda el token en `localStorage` y lo envía en cada pedido (`Authorization: Bearer <token>`) desde `src/services/api.js`.
+3. El middleware `authMiddleware.js` verifica el token y deja los datos del usuario en `req.usuario`. Todas las consultas se filtran por ese usuario.
+4. Si la API responde 401 (token vencido o inválido), el frontend cierra la sesión y vuelve al login.
+
+## Páginas del frontend
+
+| Ruta | Página | Acceso |
+|---|---|---|
+| `/` | Inicio de sesión | Pública |
+| `/registro` | Registro | Pública |
+| `/dashboard` | Panel principal | Privada |
+| `/productos` | Alta, baja y modificación de productos, con buscador | Privada |
+| `/categorias` | Alta, baja y modificación de categorías | Privada |
+| `/stock-bajo` | Productos con stock bajo | Privada |
+| `/reportes` | Reportes | Privada |
+
+Si alguien sin sesión entra a una página privada, se lo manda al login. Si ya tiene sesión y entra al login o al registro, se lo manda al panel principal. Cualquier ruta desconocida vuelve a `/`.
+
 ## Base de datos
 
 La base de datos utilizada se llama `inventario_kiosco`.
@@ -218,6 +254,18 @@ Las tablas de productos y categorías se relacionan con los usuarios para manten
 - Una categoría tiene muchos productos (1 a N).
 - Una categoría **no se puede eliminar si tiene productos** (`ON DELETE RESTRICT`).
 - La clave foránea compuesta `(id_categoria, id_usuario)` impide asignar a un producto la categoría de otro usuario.
+- Si se elimina un usuario, se eliminan también sus categorías y productos (`ON DELETE CASCADE`).
+- El email del usuario es único, y el nombre de una categoría no se puede repetir para un mismo usuario.
+- El precio tiene que ser mayor a 0. El stock y el stock mínimo no pueden ser negativos (el stock mínimo vale 5 por defecto).
+
+### Scripts de la carpeta `backend/database/`
+
+| Archivo | Para qué sirve |
+|---|---|
+| `schema.sql` | Crea la base y las tablas |
+| `datos_ejemplo.sql` | Carga categorías y productos de prueba al primer usuario registrado. Se puede correr varias veces sin duplicar datos. Algunos productos quedan con stock bajo para probar esa sección |
+| `consultas.sql` | Consultas de prueba |
+| `migracion_restrict.sql` | Solo para bases creadas con la versión anterior |
 
 ## Seguridad
 
